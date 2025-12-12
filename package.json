@@ -1,0 +1,31 @@
+{
+  "name": "autoscale-nestjs",
+  "version": "1.0.0",
+  "description": "Demo app for tail latency autoscaling",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "nest build",
+    "start": "nest start",
+    "start:dev": "nest start --watch",
+    "start:prod": "node dist/main",
+    "autoscaler": "ts-node autoscaler/index.ts",
+    "load": "TARGET_URL=http://localhost:3000 FAST_RATIO=0.3 RPS=40 ts-node load-generator/index.ts",
+    "gen:synthetic": "ts-node model/saveSynthetic.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "^10.3.0",
+    "@nestjs/core": "^10.3.0",
+    "@nestjs/platform-express": "^10.3.0",
+    "dotenv": "^16.4.5",
+    "node-fetch": "^2.7.0",
+    "reflect-metadata": "^0.1.13",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.14",
+    "@types/node": "^20.11.0",
+    "@types/node-fetch": "^2.6.9",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.3"
+  }
+}
