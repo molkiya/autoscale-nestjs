@@ -8,8 +8,12 @@
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main",
+    "start:cluster": "ts-node src/cluster.ts",
+    "start:balancer": "ts-node src/balancer/proxy-server.ts",
+    "start:balancer:sticky": "BALANCING_STRATEGY=sticky-ip ts-node src/balancer/proxy-server.ts",
     "autoscaler": "ts-node autoscaler/index.ts",
     "load": "TARGET_URL=http://localhost:3000 FAST_RATIO=0.3 RPS=40 ts-node load-generator/index.ts",
+    "load:balanced": "TARGET_URL=http://localhost:8080 FAST_RATIO=0.3 RPS=40 ts-node load-generator/index.ts",
     "gen:synthetic": "ts-node model/saveSynthetic.ts"
   },
   "dependencies": {

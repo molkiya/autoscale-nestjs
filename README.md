@@ -1,6 +1,6 @@
 # Autoscale NestJS - AI-Powered Tail Latency Autoscaler
 
-> Demo system demonstrating intelligent autoscaling based on p99 latency with built-in anomaly detection model
+> Demo system demonstrating intelligent autoscaling based on p99 latency with built-in anomaly detection model, Node.js Cluster, and Load Balancing with Sticky Sessions
 
 [Русская версия](./README.ru.md)
 
@@ -8,6 +8,8 @@
 
 - [Concept](#concept)
 - [Architecture](#architecture)
+- [Cluster Mode](#cluster-mode)
+- [Load Balancer](#load-balancer)
 - [How It Works](#how-it-works)
 - [Data Collection](#data-collection)
 - [AI Model](#ai-model)
@@ -25,7 +27,10 @@ This project demonstrates an intelligent autoscaling system that makes decisions
 ### Key Features:
 
 - **Tail Latency Monitoring**: Tracks p99 latency as the primary scaling metric
-- **AI-Powered Anomaly Detection**: Built-in statistical model detects load anomalies
+- **AI-Powered Anomaly Detection**: Built-in statistical model (Z-score) detects load anomalies
+- **Node.js Cluster**: Process replication for multi-core utilization
+- **Load Balancing**: Built-in reverse proxy with multiple strategies
+- **Sticky Sessions**: IP-based and cookie-based session affinity
 - **Predictive Scaling**: Prevents overload before it happens using historical data analysis
 - **Data Collection**: Logs metrics for training and analysis
 - **Synthetic Dataset Generation**: Creates training data for model development
@@ -114,6 +119,174 @@ The system consists of several interconnected components:
 - Configurable request rate (RPS)
 - Adjustable fast/slow endpoint ratio
 - Reports success/failure statistics
+
+#### 7. Node.js Cluster Manager
+- Master process manages worker processes
+- Automatic worker restart on crash
+- Dynamic scaling based on load
+- Health monitoring
+
+#### 8. Load Balancer (Reverse Proxy)
+- Built-in HTTP proxy server
+- Multiple balancing strategies
+- Health checks for backends
+- Sticky sessions support
+
+---
+
+## Cluster Mode
+
+The cluster module enables running multiple NestJS instances within a single Node.js process using the built-in `cluster` module.
+
+### Features
+
+- **Multi-core utilization**: Spawns worker processes across CPU cores
+- **Automatic recovery**: Restarts crashed workers automatically
+- **Graceful shutdown**: Handles SIGTERM for clean exits
+- **Worker metrics**: Tracks request counts per worker
+- **Dynamic scaling**: Can scale workers up/down at runtime
+
+### Configuration
+
+Environment variables:
+```bash
+PORT=3000              # Base port (workers get PORT+workerId)
+MIN_WORKERS=1          # Minimum worker count
+MAX_WORKERS=4          # Maximum worker count (default: CPU cores)
+INITIAL_WORKERS=1      # Workers to start with
+```
+
+### Usage
+
+```bash
+# Start in cluster mode
+npm run start:cluster
+
+# Workers will be available at:
+# - http://localhost:3000 (worker 0)
+# - http://localhost:3001 (worker 1)
+# - http://localhost:3002 (worker 2)
+# ...
+```
+
+### Architecture
+
+```
+┌─────────────────────────────────────────┐
+│           Master Process                │
+│                                         │
+│  - Worker management                    │
+│  - Health monitoring                    │
+│  - Graceful shutdown                    │
+│  - Scale up/down control                │
+└────────────┬────────────────────────────┘
+             │
+    ┌────────┼────────┬────────┐
+    │        │        │        │
+    ▼        ▼        ▼        ▼
+┌───────┐ ┌───────┐ ┌───────┐ ┌───────┐
+│Worker │ │Worker │ │Worker │ │Worker │
+│  0    │ │  1    │ │  2    │ │  3    │
+│:3000  │ │:3001  │ │:3002  │ │:3003  │
+└───────┘ └───────┘ └───────┘ └───────┘
+```
+
+---
+
+## Load Balancer
+
+The built-in load balancer provides a reverse proxy with multiple balancing strategies and sticky session support.
+
+### Balancing Strategies
+
+| Strategy | Description |
+|----------|-------------|
+| `round-robin` | Distributes requests evenly across backends |
+| `least-connections` | Routes to backend with fewest active connections |
+| `sticky-ip` | Routes based on client IP address |
+| `sticky-cookie` | Routes based on session cookie |
+
+### Sticky Sessions
+
+Sticky sessions ensure that requests from the same client always go to the same backend. This is essential for:
+- Session-based authentication
+- Stateful applications
+- WebSocket connections
+
+#### IP-Based Sticky Sessions
+
+```bash
+# Uses client IP to determine backend
+BALANCING_STRATEGY=sticky-ip npm run start:balancer
+```
+
+#### Cookie-Based Sticky Sessions
+
+```bash
+# Sets SERVERID cookie to track sessions
+BALANCING_STRATEGY=sticky-cookie npm run start:balancer
+```
+
+### Configuration
+
+Environment variables:
+```bash
+PROXY_PORT=8080                    # Load balancer port
+BALANCING_STRATEGY=round-robin     # Balancing strategy
+BACKEND_PORTS=3000,3001,3002       # Comma-separated backend ports
+BACKEND_HOST=localhost             # Backend host
+```
+
+### Usage
+
+```bash
+# Start multiple NestJS instances first
+PORT=3000 npm run start &
+PORT=3001 npm run start &
+PORT=3002 npm run start &
+
+# Start load balancer
+npm run start:balancer
+
+# Or with sticky sessions
+npm run start:balancer:sticky
+
+# Send traffic through the balancer
+curl http://localhost:8080/fast
+```
+
+### Endpoints
+
+| Endpoint | Description |
+|----------|-------------|
+| `/*` | Proxied to backends |
+| `/lb/health` | Load balancer health check |
+| `/lb/stats` | Balancer statistics (JSON) |
+
+### Example Stats Output
+
+```json
+{
+  "strategy": "round-robin",
+  "totalBackends": 3,
+  "healthyBackends": 3,
+  "stickySessions": 0,
+  "backends": [
+    {
+      "id": "localhost:3000",
+      "healthy": true,
+      "activeConnections": 2,
+      "totalRequests": 1523
+    },
+    {
+      "id": "localhost:3001",
+      "healthy": true,
+      "activeConnections": 1,
+      "totalRequests": 1520
+    }
+  ]
+}
+```
 
 ---
 
@@ -445,8 +618,13 @@ Target RPS: ~40
 autoscale-nestjs/
 ├── src/                          # NestJS application
 │   ├── main.ts                   # Application entry point
+│   ├── cluster.ts                # Node.js Cluster manager
 │   ├── app.module.ts             # Main module
 │   ├── app.controller.ts         # Endpoints: /fast, /slow, /metrics
+│   ├── balancer/                 # Load balancer module
+│   │   ├── index.ts              # Module exports
+│   │   ├── load-balancer.ts      # Load balancer with sticky sessions
+│   │   └── proxy-server.ts       # Reverse proxy server
 │   └── metrics/
 │       ├── metrics.module.ts     # Metrics module
 │       ├── metrics.service.ts    # In-memory metrics tracking
@@ -458,7 +636,7 @@ autoscale-nestjs/
 │   ├── dataLogger.ts             # CSV metrics logger
 │   └── model/
 │       ├── index.ts              # Model exports
-│       └── anomalyDetector.ts    # AI anomaly detection
+│       └── anomalyDetector.ts    # AI anomaly detection (Z-score)
 │
 ├── load-generator/               # Load testing tool
 │   └── index.ts                  # Configurable load generator
@@ -472,7 +650,8 @@ autoscale-nestjs/
 │
 ├── package.json                  # Dependencies and scripts
 ├── tsconfig.json                 # TypeScript configuration
-└── README.md                     # This file
+├── README.md                     # English documentation
+└── README.ru.md                  # Russian documentation
 ```
 
 ---
@@ -489,11 +668,23 @@ npm run start:dev
 # Start NestJS (production)
 npm run start:prod
 
+# Start in Cluster mode (multi-process)
+npm run start:cluster
+
+# Start Load Balancer (round-robin)
+npm run start:balancer
+
+# Start Load Balancer (sticky sessions)
+npm run start:balancer:sticky
+
 # Run autoscaler
 npm run autoscaler
 
-# Run load generator (with defaults)
+# Run load generator (direct to NestJS)
 npm run load
+
+# Run load generator (through load balancer)
+npm run load:balanced
 
 # Generate synthetic dataset
 npm run gen:synthetic
